@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Holiday API · Demo Client</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-hover: #0ea5e9;
+    --border: #334155;
+    --success: #10b981;
+    --error: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 2rem;
+  }
+  .container { max-width: 900px; margin: 0 auto; }
+  h1 { margin: 0 0 0.5rem; font-size: 1.75rem; }
+  .sub { color: var(--muted); margin-bottom: 2rem; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+  }
+  .form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 1rem;
+    align-items: end;
+  }
+  label {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 0.25rem;
+  }
+  input, select {
+    width: 100%;
+    padding: 0.6rem 0.75rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 1rem;
+  }
+  input:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  button {
+    padding: 0.65rem 1.25rem;
+    background: var(--accent);
+    color: var(--bg);
+    border: none;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 1rem;
+  }
+  button:hover { background: var(--accent-hover); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .meta { font-size: 0.85rem; color: var(--muted); margin-top: 0.5rem; }
+  .status { font-weight: 600; }
+  .status.ok { color: var(--success); }
+  .status.err { color: var(--error); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td {
+    text-align: left;
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+  }
+  th { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
+  pre {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem;
+    overflow-x: auto;
+    font-size: 0.85rem;
+  }
+  .preset-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+  .preset-buttons button {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 0.4rem 0.8rem;
+    font-size: 0.85rem;
+  }
+  .preset-buttons button:hover {
+    background: var(--card);
+    border-color: var(--accent);
+  }
+  details > summary {
+    cursor: pointer;
+    color: var(--muted);
+    margin-bottom: 0.5rem;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🌍 Local Holiday API · Demo Client</h1>
+  <p class="sub">Simulates a client app calling the FastAPI holiday service. Backed by the <code>python-holidays</code> library, served locally.</p>
+
+  <div class="card">
+    <form id="qform" class="form" onsubmit="event.preventDefault(); fetchHolidays();">
+      <div>
+        <label for="country">Country (ISO-3166)</label>
+        <input id="country" value="IL" maxlength="2" />
+      </div>
+      <div>
+        <label for="subdiv">Subdivision (optional)</label>
+        <input id="subdiv" placeholder="e.g. NY, BY" />
+      </div>
+      <div>
+        <label for="year">Year</label>
+        <input id="year" type="number" value="2026" />
+      </div>
+      <div>
+        <button type="submit" id="go">Fetch</button>
+      </div>
+    </form>
+    <div class="preset-buttons">
+      <button type="button" onclick="preset('IL', '', 2026)">🇮🇱 Israel 2026</button>
+      <button type="button" onclick="preset('US', '', 2026)">🇺🇸 US 2026</button>
+      <button type="button" onclick="preset('US', 'NY', 2026)">🇺🇸 New York 2026</button>
+      <button type="button" onclick="preset('DE', 'BY', 2026)">🇩🇪 Bavaria 2026</button>
+      <button type="button" onclick="preset('DE', 'BE', 2026)">🇩🇪 Berlin 2026</button>
+      <button type="button" onclick="preset('GB', '', 2026)">🇬🇧 UK 2026</button>
+      <button type="button" onclick="preset('FR', '', 2026)">🇫🇷 France 2026</button>
+    </div>
+    <div class="meta" id="meta"></div>
+  </div>
+
+  <div class="card" id="results-card" style="display:none;">
+    <h3 style="margin-top:0;">Results</h3>
+    <table id="results"></table>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Raw JSON response</summary>
+      <pre id="raw">—</pre>
+    </details>
+  </div>
+</div>
+
+<script>
+  const API_BASE = window.location.origin;
+
+  function preset(country, subdiv, year) {
+    document.getElementById('country').value = country;
+    document.getElementById('subdiv').value = subdiv;
+    document.getElementById('year').value = year;
+    fetchHolidays();
+  }
+
+  async function fetchHolidays() {
+    const country = document.getElementById('country').value.trim().toUpperCase();
+    const subdiv = document.getElementById('subdiv').value.trim().toUpperCase();
+    const year = document.getElementById('year').value.trim();
+    const meta = document.getElementById('meta');
+    const btn = document.getElementById('go');
+    const card = document.getElementById('results-card');
+    const tbl = document.getElementById('results');
+    const raw = document.getElementById('raw');
+
+    btn.disabled = true;
+    meta.innerHTML = '<span class="status">Loading…</span>';
+
+    const params = new URLSearchParams({ year, country });
+    if (subdiv) params.set('subdiv', subdiv);
+    const url = `${API_BASE}/api/holidays?${params}`;
+    const t0 = performance.now();
+
+    try {
+      const res = await fetch(url);
+      const dt = (performance.now() - t0).toFixed(0);
+      const data = await res.json();
+      raw.textContent = JSON.stringify(data, null, 2);
+
+      if (!res.ok) {
+        meta.innerHTML = `<span class="status err">Error ${res.status}</span> — ${data.detail || 'unknown'} <span style="color:var(--muted);">· ${dt}ms</span>`;
+        card.style.display = 'none';
+        return;
+      }
+
+      meta.innerHTML = `<span class="status ok">OK</span> — ${data.length} holidays · ${dt}ms · <code>${url.replace(API_BASE, '')}</code>`;
+      card.style.display = 'block';
+      tbl.innerHTML = '<tr><th>Date</th><th>Day</th><th>Name</th></tr>' + data.map(h => {
+        const d = new Date(h.date + 'T00:00:00');
+        const day = d.toLocaleDateString('en-US', { weekday: 'short' });
+        return `<tr><td>${h.date}</td><td>${day}</td><td>${h.name}</td></tr>`;
+      }).join('');
+    } catch (e) {
+      meta.innerHTML = `<span class="status err">Network error</span> — ${e.message}`;
+      card.style.display = 'none';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // Auto-load on first page open
+  fetchHolidays();
+</script>
+</body>
+</html>
