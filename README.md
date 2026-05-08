@@ -14,7 +14,7 @@ Powered by [`python-holidays`](https://github.com/vacanza/python-holidays) and F
 After deploying to Render (see below), the API is reachable at:
 
 ```
-https://holiday-service.onrender.com
+https://holiday-service-3lwd.onrender.com
 ```
 
 > **Free-tier note:** the service spins down after ~15 minutes of inactivity.
@@ -66,22 +66,22 @@ by passing `categories=("public",)` to the underlying library.
 
 ```bash
 # Israel 2026 — Hebrew calendar
-curl "https://holiday-service.onrender.com/api/holidays?year=2026&country=IL"
+curl "https://holiday-service-3lwd.onrender.com/api/holidays?year=2026&country=IL"
 
 # US 2026 — federal holidays with observed weekend shifts
-curl "https://holiday-service.onrender.com/api/holidays?year=2026&country=US"
+curl "https://holiday-service-3lwd.onrender.com/api/holidays?year=2026&country=US"
 
 # Germany — Bavaria has Epiphany (Heilige Drei Könige), Berlin does not
-curl "https://holiday-service.onrender.com/api/holidays?year=2026&country=DE&subdiv=BY"
-curl "https://holiday-service.onrender.com/api/holidays?year=2026&country=DE&subdiv=BE"
+curl "https://holiday-service-3lwd.onrender.com/api/holidays?year=2026&country=DE&subdiv=BY"
+curl "https://holiday-service-3lwd.onrender.com/api/holidays?year=2026&country=DE&subdiv=BE"
 ```
 
 #### Auto-generated docs
 
 FastAPI exposes interactive OpenAPI docs:
 
-* Swagger UI — <https://holiday-service.onrender.com/docs>
-* ReDoc      — <https://holiday-service.onrender.com/redoc>
+* Swagger UI — <https://holiday-service-3lwd.onrender.com/docs>
+* ReDoc      — <https://holiday-service-3lwd.onrender.com/redoc>
 
 ---
 
@@ -99,7 +99,7 @@ async function getHolidays(country, year, subdiv) {
   const params = new URLSearchParams({ year, country });
   if (subdiv) params.set('subdiv', subdiv);
 
-  const res = await fetch(`https://holiday-service.onrender.com/api/holidays?${params}`);
+  const res = await fetch(`https://holiday-service-3lwd.onrender.com/api/holidays?${params}`);
   if (!res.ok) {
     // Graceful degradation — treat all days as workdays
     return [];
