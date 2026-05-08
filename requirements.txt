@@ -3,3 +3,4 @@ uvicorn[standard]==0.34.0
 holidays==0.63
 httpx==0.28.1
 pytest==8.3.4
+slowapi==0.1.9

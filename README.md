@@ -17,10 +17,13 @@ After deploying to Render (see below), the API is reachable at:
 https://holiday-service-3lwd.onrender.com
 ```
 
-> **Free-tier note:** the service spins down after ~15 minutes of inactivity.
-> The first request after sleep takes ~30 seconds (cold start). Subsequent requests
-> respond in tens of milliseconds. Combine with **client-side yearly caching**
-> (localStorage / IndexedDB) for zero perceived latency.
+> **Free-tier note:** the service spins down after ~15 minutes of inactivity, but a
+> server-side cron pings `/api/holidays` every 10 minutes to keep the instance warm.
+> If the keep-warm ping ever lapses, the first request after sleep takes ~30 seconds
+> (cold start). Subsequent requests respond in tens of milliseconds.
+>
+> **Rate limit:** 120 req/min and 2000 req/hour per IP (per `slowapi`). Returns
+> `429 Too Many Requests` when exceeded. Far above any realistic browser-side load.
 
 ---
 
@@ -28,17 +31,21 @@ https://holiday-service-3lwd.onrender.com
 
 ### `GET /api/holidays`
 
-Returns the public (non-working) holidays for a given country/year.
+Returns the public (non-working) holidays for a given country and time window.
 Minor observances (Lag B'Omer, Halloween, Valentine's Day, etc.) are filtered out
 by passing `categories=("public",)` to the underlying library.
 
 #### Query parameters
 
-| Name      | Type   | Required | Example | Description                                                              |
-|-----------|--------|----------|---------|--------------------------------------------------------------------------|
-| `year`    | int    | yes      | `2026`  | Calendar year                                                            |
-| `country` | string | yes      | `IL`    | ISO 3166-1 alpha-2 country code                                          |
-| `subdiv`  | string | no       | `NY`    | Subdivision (US state, German Bundesland, UK constituent country, etc.)  |
+You must supply **either** `year` **or** the pair `from_date`+`to_date`.
+
+| Name        | Type   | Required          | Example       | Description                                                              |
+|-------------|--------|-------------------|---------------|--------------------------------------------------------------------------|
+| `country`   | string | yes               | `IL`          | ISO 3166-1 alpha-2 country code                                          |
+| `year`      | int    | one of these two  | `2026`        | Single calendar year                                                     |
+| `from_date` | date   | one of these two  | `2026-01-01`  | Range start, inclusive (`YYYY-MM-DD`). Must be paired with `to_date`.    |
+| `to_date`   | date   | one of these two  | `2026-12-31`  | Range end, inclusive. Range may span multiple years.                     |
+| `subdiv`    | string | no                | `NY`          | Subdivision (US state, German Bundesland, UK constituent country, etc.)  |
 
 #### Response
 
@@ -57,21 +64,31 @@ by passing `categories=("public",)` to the underlying library.
 
 #### Errors
 
-| Status | Body                                      | Cause                                  |
-|--------|-------------------------------------------|----------------------------------------|
-| 400    | `{"detail": "Country '..' is not supported."}` | Unknown country code or subdivision    |
-| 500    | `{"detail": "<message>"}`                 | Unexpected server error                |
+| Status | Body                                                | Cause                                                                |
+|--------|-----------------------------------------------------|----------------------------------------------------------------------|
+| 400    | `{"detail": "Country '..' is not supported."}`      | Unknown country code or subdivision                                  |
+| 400    | `{"detail": "Provide either 'year' or 'from_date'+'to_date'."}` | Neither `year` nor a complete range was supplied         |
+| 400    | `{"detail": "Provide both from_date and to_date, or neither."}` | Only one of `from_date`/`to_date` supplied               |
+| 400    | `{"detail": "from_date must be <= to_date"}`        | Inverted range                                                       |
+| 429    | `{"error": "Rate limit exceeded: 120 per 1 minute"}`| Per-IP rate limit hit (120/min, 2000/hour)                           |
+| 500    | `{"detail": "<message>"}`                           | Unexpected server error                                              |
 
 #### Examples
 
 ```bash
-# Israel 2026 — Hebrew calendar
+# Single year — Israel 2026 (Hebrew calendar)
 curl "https://holiday-service-3lwd.onrender.com/api/holidays?year=2026&country=IL"
 
-# US 2026 — federal holidays with observed weekend shifts
+# Single year — US 2026 (federal holidays with observed weekend shifts)
 curl "https://holiday-service-3lwd.onrender.com/api/holidays?year=2026&country=US"
 
-# Germany — Bavaria has Epiphany (Heilige Drei Könige), Berlin does not
+# Date range — only July 2026 in the US (returns Independence Day observed)
+curl "https://holiday-service-3lwd.onrender.com/api/holidays?country=US&from_date=2026-07-01&to_date=2026-07-31"
+
+# Range that spans calendar years — Christmas 2025 through New Year 2026
+curl "https://holiday-service-3lwd.onrender.com/api/holidays?country=US&from_date=2025-12-20&to_date=2026-01-10"
+
+# Subdivisions — Bavaria has Epiphany, Berlin does not
 curl "https://holiday-service-3lwd.onrender.com/api/holidays?year=2026&country=DE&subdiv=BY"
 curl "https://holiday-service-3lwd.onrender.com/api/holidays?year=2026&country=DE&subdiv=BE"
 ```
@@ -87,30 +104,36 @@ FastAPI exposes interactive OpenAPI docs:
 
 ## Client integration pattern
 
-Recommended: query the API **once per (country, year)** per user, cache locally for
-that calendar year. Sample JS:
+CORS is open (`*`) — call from any browser origin. Sample JS supporting both modes:
 
 ```js
-async function getHolidays(country, year, subdiv) {
-  const cacheKey = `holidays:${country}:${year}:${subdiv ?? ''}`;
-  const cached = localStorage.getItem(cacheKey);
-  if (cached) return JSON.parse(cached);
+const HOLIDAY_API = 'https://holiday-service-3lwd.onrender.com/api/holidays';
 
-  const params = new URLSearchParams({ year, country });
+// By single year
+async function getHolidaysByYear(country, year, subdiv) {
+  const params = new URLSearchParams({ country, year });
   if (subdiv) params.set('subdiv', subdiv);
+  const res = await fetch(`${HOLIDAY_API}?${params}`);
+  if (!res.ok) return [];                    // graceful degradation
+  return res.json();
+}
 
-  const res = await fetch(`https://holiday-service-3lwd.onrender.com/api/holidays?${params}`);
-  if (!res.ok) {
-    // Graceful degradation — treat all days as workdays
-    return [];
-  }
-  const data = await res.json();
-  localStorage.setItem(cacheKey, JSON.stringify(data));
-  return data;
+// By arbitrary date range (inclusive)
+async function getHolidaysByRange(country, fromDate, toDate, subdiv) {
+  const params = new URLSearchParams({
+    country,
+    from_date: fromDate,                     // 'YYYY-MM-DD'
+    to_date: toDate,
+  });
+  if (subdiv) params.set('subdiv', subdiv);
+  const res = await fetch(`${HOLIDAY_API}?${params}`);
+  if (!res.ok) return [];
+  return res.json();
 }
 ```
 
-CORS is open (`*`) — call from any origin.
+A keep-warm cron pings the service every 10 minutes, so cold-starts are not expected
+during normal use. The client does not need to cache responses.
 
 ---
 
@@ -145,6 +168,8 @@ Tests cover:
 * US — Independence Day shift to Friday 2026-07-03 (observed).
 * Germany — regional differences between Bavaria and Berlin.
 * Bad country code — returns 400.
+* Date-range filtering — single month inclusive, multi-year span.
+* Validation — missing range, partial range, inverted range all return 400.
 
 ---
 
@@ -180,10 +205,10 @@ Calendars don't change, but legislation does. To stay accurate:
 
 1. **Monthly dependency bump.** Schedule `pip install --upgrade holidays` (e.g. via
    GitHub Actions or Renovate). The `holidays` library tracks new global laws.
-2. **Client-side caching.** Cache responses per `(country, subdiv, year)` for the
-   full calendar year. Minimizes load and removes cold-start pain on free tier.
+2. **Keep-warm cron.** A 10-minute ping prevents Render free-tier sleep. Move to
+   a paid tier or UptimeRobot if the cron host ever goes away.
 3. **Graceful degradation.** Clients should fall back to "all days are workdays"
-   if the API is unreachable, letting users mark availability manually.
+   if the API is unreachable or returns 429, letting users mark availability manually.
 
 ---
 
