@@ -102,6 +102,52 @@ FastAPI exposes interactive OpenAPI docs:
 
 ---
 
+### `GET /api/countries`
+
+Returns the full catalog of supported countries with English names and named
+subdivisions. Useful for populating a country/region picker in the client UI
+without hard-coding country lists.
+
+No query parameters. Result is cached in-process (`functools.lru_cache`) so
+repeat calls are effectively free.
+
+#### Response
+
+`200 OK` — array of country objects, sorted by ISO code:
+
+```json
+[
+  { "code": "AD", "name": "Andorra",
+    "subdivisions": [
+      { "code": "02", "name": "Canillo" },
+      { "code": "03", "name": "Encamp" }
+    ] },
+  { "code": "IL", "name": "Israel", "subdivisions": [] },
+  { "code": "US", "name": "United States",
+    "subdivisions": [
+      { "code": "AK", "name": "Alaska" },
+      { "code": "AL", "name": "Alabama" }
+    ] }
+]
+```
+
+* `code` — ISO 3166-1 alpha-2 country code, suitable for the `country`
+  parameter on `/api/holidays`.
+* `name` — English country name (resolved via `pycountry`; Kosovo `XK`
+  is hand-mapped). Alias codes such as `UK` (duplicate of `GB`) are deduped out.
+* `subdivisions` — empty array when the country has no subdivisions in
+  `python-holidays`. Otherwise a list of `{ code, name }` ready for a
+  second-level picker; the `code` is suitable for the `subdiv` parameter
+  on `/api/holidays`.
+
+#### Example
+
+```bash
+curl "https://holiday-service-3lwd.onrender.com/api/countries"
+```
+
+---
+
 ## Client integration pattern
 
 CORS is open (`*`) — call from any browser origin. Sample JS supporting both modes:
